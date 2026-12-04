@@ -1,0 +1,85 @@
+name: test-gh-action
+
+on:
+  pull_request:
+    paths:
+      - 'action.yml'
+      - 'testdata/**'
+      - '.github/workflows/action.yaml'
+  push:
+    paths:
+      - 'action.yml'
+      - 'testdata/**'
+      - '.github/workflows/action.yaml'
+    branches:
+      - 'main'
+      - 'release/**'
+
+permissions: read-all
+
+jobs:
+  actions:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [ubuntu-latest, macos-latest, windows-latest]
+
+    runs-on: ${{ matrix.version }}
+    name: action on ${{ matrix.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup flux
+        uses: ./
+
+  version-file:
+    runs-on: ubuntu-latest
+    name: action version-file on ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup flux from a plain version file
+        uses: ./
+        with:
+          version-file: testdata/.flux-version
+      - name: Assert plain version file
+        shell: bash
+        run: |
+          set -euo pipefail
+          flux -v
+          flux -v | grep -q '2.8.8'
+      - name: Setup flux from a .tool-versions file
+        uses: ./
+        with:
+          version-file: testdata/.tool-versions
+      - name: Assert .tool-versions file
+        shell: bash
+        run: |
+          set -euo pipefail
+          flux -v
+          flux -v | grep -q '2.9.2'
+
+  plugins:
+    runs-on: ubuntu-latest
+    name: action plugins on ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup flux with plugin
+        id: setup
+        uses: ./
+        with:
+          version: 2.9.2
+          plugins: |
+            mirror@sha256:91a1e04c2015ee66b1633e362cdb6d4550891b91bf3391a83414b9e9912e53f1
+      - name: Assert plugin installation
+        shell: bash
+        env:
+          ACTION_PLUGIN_DIR: ${{ steps.setup.outputs['plugin-dir'] }}
+        run: |
+          set -euo pipefail
+          test -n "${FLUXCD_PLUGINS:-}"
+          test "$ACTION_PLUGIN_DIR" = "$FLUXCD_PLUGINS"
+          test -x "$FLUXCD_PLUGINS/flux-mirror"
+          flux plugin list
+          flux mirror --help
